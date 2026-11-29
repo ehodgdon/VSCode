@@ -9,8 +9,11 @@ from playwright.sync_api import Locator
 from playwright.sync_api import expect
 
 import students
+import pickle
+import base
 
 import time
+from datetime import datetime
 from io import BytesIO
 from PIL import Image
 import zipfile
@@ -22,6 +25,15 @@ NUMBER_OF_SUBDIRECTORIES = 8
 url_prefix = "https://learn.zybooks.com"
 signon_page = "https://learn.zybooks.com/signin"
 
+            # TODO verify session matches
+            # TODO develop comprehensive student list to include drops/adds: all_names = sorted(set(list1 + list2+...))
+            # TODO timeout problem with Open Submission's Code
+            # TODO Add only last attempt for download
+            # TODO Add pertinent messages to screen log
+            # TODO Big one: be able to select person and/or lab
+            # TODO Check labs only -- no report file generated
+            # TODO Add other tallys to summary
+            # TODO Organize methods in WebServices class
 
 class WebServices(object):
     def __init__(
@@ -87,6 +99,7 @@ class WebServices(object):
 
                 self.download_report_file(self.report_chapters)
 
+                student_list = base.students[str(report_chapters[0])].keys()
                 test_list = ["John Carlos Aguinaldo", "Samuel Agyei", "Dovi Atikpo", "Monty Antonetty",
                              "Da'Von Baker", "Tara Beck", "Darius Coleman", "Colton Connally", "Jacob Corrice",
                              "Kristopher Currier", "Micheal Farris", "Daydee Guerra","Jacquelyn Hall",
@@ -94,36 +107,12 @@ class WebServices(object):
                              "Austin Lancaster", "Chase Mihal", "Noemi Perez", "TRAVIS RUSKAMP", 
                              "Ethan Sunday", "Nozima Tuychieva", "akira Tyler", "Michael Urbaschek", 
                              "Demitrus Ware"]
-                self.download_lab_files(lab_chapters, test_list)
+                self.download_lab_files(lab_chapters, student_list)
 
                 print('*** DONE ***')
                 print(f"Attempts: {self.tally_attempts}" )
 
 
-            # TODO verify session matches
-
-            # TODO Generate Report File
-            # TODO  Determine chapters per module
-            # TODO  extract course information -- term, course, session
-            # TODO  Click on reporting tab
-            # TODO  Select appropriate chapters
-            # TODO  Click to generate report
-            # TODO  Generate student list from report file
-            # TODO  Download report
-            # TODO  Generate lab list from report file
-            # TODO For each chapter to be processd:
-            # TODO  Load appropriate lab page
-            # TODO  Clear advanced zybooks modal
-            # TODO  Extract attmmpts for this lab for specific student
-            # TODO  For each attempt for a student
-            # TODO   Download lab taxt
-            # TODO   Download zyBooks feedback
-            # TODO  Generate participation list from report file
-
-            # TODO verify directory structure for session_path and create if necessary
-            
-            # TODO Read student list
-            # TODO Function without having to read report file.
 
             finally:
                 browser.close() 
@@ -372,20 +361,23 @@ class WebServices(object):
         for relative_url in lab_urls:
             url = url_prefix + relative_url
             print(f"Processing: {url}")
+            chapter_number, section_number = self.parse_lab_url(relative_url)
+            base.print_entry(f'Processing lab {chapter_number}-{section_number}')
 
             self.page.goto(url)
             self.open_student_activity()
 
-            chapter_number = self.get_chapter_from_url(url)
-            section_number = self.get_section_from_url(url)
+            # chapter_number = self.get_chapter_from_url(url)
+            # section_number = self.get_section_from_url(url)
 
             for student_name in student_list:
                 print(f"    Selecting student: {student_name}")
+                base.print_entry(f"    Selecting {student_name}", noend=True)
 
                 student_row = self.select_student(student_name)
                 
 
-                attempts = self.get_attempts(student_row, student_name)
+                attempts = self.get_attempts(student_row, relative_url, student_name)
                 # print("ATTEMPTS: ", attempts)
 
 
@@ -397,19 +389,47 @@ class WebServices(object):
                     "attempts": attempts,
                 })
 
-                for attempt in attempts:
-                    print(
-                        f'        {attempt["date"]} '
-                        f'{attempt["time"]}: '
-                        f'{attempt["score"]} '
-                        f'{attempt["program"]}'
-                    )
 
-                pass
+                self.save_student_file(url, attempts, student_name)
+                base.print_entry(" Done")
 
 
             print(f"    Lab pages for {student_name} have been processed")
         return results                
+
+    def save_student_file(self, url, attempts, student_name):
+        pattern = r'/chapter/(\d+)/section/(\d+)'
+        match = re.search(pattern, url)
+        chapter, lab = match.groups()
+
+        file_path = Path(self.session_path) / f"{SUBDIRECTORY_PREFIX} {chapter}/{student_name}/{lab}/"
+        print(file_path)
+        os.makedirs(file_path, exist_ok=True)
+
+        file_name = ''
+
+        if not attempts:
+            print(f"No attempts for {student_name} at lab {lab}")
+            return ''
+        
+        date_time_key = self.attempt_prefix(attempts[list(attempts.keys())[0]])
+
+        file_name = file_path / f"{date_time_key}.pkl"
+        if os.path.exists(file_name):
+                os.remove(file_name)
+
+        try:
+            with open(file_name, 'wb') as f:
+                    pickle.dump(attempts, f)
+        except Exception as ex:
+            print(f"Pickle exception when writing {chapter} {student_name} {lab}\n{ex}" )
+        return file_name
+
+    def attempt_prefix(self, attempt) -> str:
+        dt = datetime.strptime(f"{attempt['date']} {attempt['time'][:-4]}", "%m/%d/%y %I:%M %p")  # stripping time zone off
+        return  dt.strftime(base.ATTEMPT_FILE_PATTERN)
+
+
 # -----------------------------------------------------------------------------   
 # 
 # Phase 1: Locate the selected student row             
@@ -569,7 +589,7 @@ class WebServices(object):
             f"Text was: {expanded_text!r}"
         )    
     # Phase 2D: Extract attempts
-    def get_attempts(self, student_row: str, student_name) -> list:
+    def get_attempts(self, student_row: str, url, student_name) -> list:
 
         if student_row is None:
             raise RuntimeError(
@@ -601,9 +621,11 @@ class WebServices(object):
             timeout=20000
         )
 
-        attempts = []
+        attempts = {}
 
         for i in range(attempt_rows.count()):
+            if (i > 0 and base.only_last_attempt):
+                break
             attempt_row = attempt_rows.nth(i)
 
             fields = attempt_row.locator(
@@ -621,9 +643,8 @@ class WebServices(object):
                 fields.nth(1).inner_text().split()
             )
 
-            score = "".join(
-                fields.nth(2).inner_text().split()
-            )
+            total_score = "".join(fields.nth(2).inner_text().split())
+            score, outof = total_score.split('/')
             
             btn = attempt_row.get_by_role("button")
             btn.click()
@@ -645,171 +666,79 @@ class WebServices(object):
 
                     png = child.screenshot()
                     feedback.append(png)
+            date_time = datetime.strptime(f"{date} {time_value[:-4]}", '%m/%d/%y %I:%M %p')
+            attempts[date_time] = {'date': date, 'time': time_value, 'score': score, 'outof': outof, 'feedback': feedback}
 
-            program = self.get_program(student_row, student_name)
+            program = self.get_program(attempts[date_time], student_row, url, student_name)
+            if len(program) == 1:
+                attempts[date_time]['program'] = program[0]
+            else:
+                attempts[date_time]['program'] = ''
 
 
-            attempts.append({
-                "date": date,
-                "time": time_value,
-                "score": score,
-                "feedback": feedback,
-                "program": program
-            })
+
+            
             self.tally_attempts += 1
 
         return attempts
 
-    def get_program(self, student_row, student_name):
+    def get_program(self, attempt, student_row, url, student_name):
         program_button = self.page.get_by_role("button", name="Open submission's code")
-        self.page.wait_for_timeout(timeout=500)
+        self.page, self.page.wait_for_timeout(timeout=500)
         program_button.click()
 
-        return  self.click_download_element(self.session_path)
+        file_destination = self.student_file_folder(student_name, url)
 
 
-    # frame coding from copilot
-    
-    def click_download_element(
-        self,
-        destination_folder: str | Path
-    ) -> list[Path]:
+        return  self.click_download_element(attempt, file_destination, url, student_name)
 
-        new_files: list[Path] = []
 
-        destination_folder = Path(destination_folder)
-        destination_folder.mkdir(parents=True, exist_ok=True)
-
-        try:
-            # First confirm that the screenshot's history page is open.
-            frame = self.wait_for_history_frame(timeout=60_000)
-
-            download_button = frame.get_by_role(
-                "button",
-                name="Download Project at Timestamp",
-                exact=True
-            )
-
-            print("Waiting for project download button...")
-
-            download_button.wait_for(
-                state="visible",
-                timeout=30_000
-            )
-
-            print("Project download button is visible")
-            expect(frame).to_have_attribute("src", re.compile(r".*"))
-
-            with self.page.expect_download(timeout=30_000) as download_info:
-                download_button.click(timeout=10_000)                
-
-            download = download_info.value
-
-            destination = (
-                destination_folder /
-                download.suggested_filename
-            )
-
-            download.save_as(destination)
-            new_files.append(destination)
-
-            print(f"Downloaded: {destination}")
-
-        except PlaywrightTimeoutError as exc:
-            print(
-                "Submission history or project download "
-                f"button timed out: {exc}"
-            )
-
-        print(
-            "Number of downloaded files:",
-            len(new_files)
-        )
-
-        if len(new_files) != 1:
-            return new_files
-
-        if new_files[0].suffix.lower() == ".zip":
-            new_files = self.unzip_zip_file(
-                str(new_files[0]),
-                self.session_path
-            )
-
-        return new_files
-    
     
 
-    
-    def click_download_element(self, destination_folder: str | Path) -> list:
+    def click_download_element(self, attempt, destination_folder: str | Path, url, student_name) -> list:
     
         new_files: list[Path] = []
         destination_folder = Path(destination_folder)
         destination_folder.mkdir(parents=True, exist_ok=True)
 
-        # Locate the two sibling iframes.
-        iframe_elements = self.page.locator(
-            'iframe[title="Code and output"]'
+        # 1. Target the iframe using the title attribute
+        iframe_element = self.page.locator('iframe[title="Code and output"]').last
+        iframe_element.scroll_into_view_if_needed()
+
+        code_frame = iframe_element.content_frame
+
+        # 2. Locate the button inside that frame (e.g., by role and accessible name)
+        download_button = code_frame.get_by_role("button", name="Download Project at Timestamp")
+
+        # Wait for this frame's button to become visible.
+        download_button.wait_for(state="visible", timeout=5_000)
+
+
+        # Start listening before performing the download-producing click.
+        with self.page.expect_download(timeout=10_000) as download_info:
+            download_button.click(timeout=5_000)
+
+        download = download_info.value
+
+        destination = (
+            destination_folder / f"{self.attempt_prefix(attempt)}{Path(download.suggested_filename).suffix}"
         )
 
-        # Equivalent to waiting until Selenium finds exactly two frames.
-        expect(iframe_elements).to_have_count(2, timeout=5_000)
+        download.save_as(destination)
+        new_files.append(destination)
 
-        # Try the frames in reverse order, as in your Selenium code.
-        for index in reversed(range(iframe_elements.count())):
-            try:
-                # Convert this specific iframe element into a FrameLocator.
-                frame = iframe_elements.nth(index).content_frame
-
-                download_button = frame.get_by_role(
-                    "button",
-                    name="Download Project at Timestamp",
-                    exact=True
-                )
-
-                # Wait for this frame's button to become visible.
-                download_button.wait_for(
-                    state="visible",
-                    timeout=5_000
-                )
-                
-                expect(download_button).to_be_enabled(timeout=10_000)
-
-
-                # Start listening before performing the download-producing click.
-                with self.page.expect_download(timeout=10_000) as download_info:
-                    download_button.click(timeout=5_000)
-
-                download = download_info.value
-
-                destination = (
-                    destination_folder / download.suggested_filename
-                )
-
-                download.save_as(destination)
-                new_files.append(destination)
-
-                print(f"Downloaded: {destination}")
-                break
-
-            except PlaywrightTimeoutError:
-                print(
-                    f"Download button not found or download not started "
-                    f"in frame {index}"
-                )
-
-                # Try the next frame rather than ending the loop.
-                continue
+        print(f"Downloaded: {destination}")
 
         if len(new_files) != 1:
             print("Number of downloaded files is incorrect at ", len(new_files))
-            return 
+            return []
 
         extension = new_files[0].suffix
         if extension.lower() == ".zip":
-            new_files = self.unzip_zip_file(str(new_files[0]), self.session_path)
+            new_files = self.unzip_zip_file(str(new_files[0]), destination)
         
         return new_files
-    
+
 
 
     def unzip_zip_file(self, zip_file_path, destination):
@@ -818,23 +747,28 @@ class WebServices(object):
             with zipfile.ZipFile(zip_file_path) as zipf:
                 for member in zipf.namelist():
                     if member.endswith('.py'):
-                        zipf.extract(member, destination)
-                        new_file_name = Path(os.path.join(destination, member))
+                        info = zipf.getinfo(member)
+                        info.filename = f"{destination.stem}.py"
+                        new_file_name = zipf.extract(member, destination.parent)
                         unzipped_files.append(new_file_name)
 
-                        # old_file_path = normjoin(destination, member)
-                        # new_file_path = normjoin(destination, new_file_name)
-                        # if os.path.exists(new_file_path):
-                        #     os.remove(new_file_path)
-                        # os.rename(old_file_path, new_file_path)
-            # os.remove((src))
         except zipfile.BadZipFile:
             print("Bad zip file")
+        os.remove(zip_file_path)
         return unzipped_files
 
 
 # Helper functions ------------------------------------------------------------
+    def parse_lab_url(self, url:str) -> tuple[str, str] :
+        pattern = r'/chapter/(\d+)/section/(\d+)'
+        match = re.search(pattern, url)
+        return match.groups()
 
+    def student_file_folder(self, student_name, url):
+        chapter, lab = self.parse_lab_url(url)
+        return Path(self.session_path) / f"{SUBDIRECTORY_PREFIX} {chapter}/{student_name}/{lab}"
+    
+ 
     def get_chapter_from_url(self, url: str) -> str:
         match = re.search(r"/chapter/([^/]+)", url)
 
@@ -967,7 +901,8 @@ class WebServices(object):
 
         section_links = toc.locator("a.section-title-link")
 
-        for i in range(section_links.count()):
+        prev_chapter_number = 0
+        for i in range(section_links.count()-1, -1, -1):        # in reverse order
             link = section_links.nth(i)
 
             title = (
@@ -980,6 +915,10 @@ class WebServices(object):
                 continue
 
             chapter_number = title.split(".", 1)[0]
+            if chapter_number != prev_chapter_number:
+                if self.only_one_week:
+                    break
+                prev_chapter_number = chapter_number
 
             # TODO add logic to select specifc labs() for week
             yield link.get_attribute("href")
