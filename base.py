@@ -104,7 +104,8 @@ lastKey = 'Last name'
 emailKey = 'Primary email'
 
 # tkinter variables ----------------------------------------------------------------------------------------------------
-checkbox_scores_var = None
+download_all_labs_var = None
+checkbox_report_var = None
 checkbox_submission_var = None
 max_points_var = None
 maximize_window = None
@@ -165,6 +166,7 @@ def time_in_lab(week, module):
     return f"{week}.{module} - Lab time (min)"
 
 time_in_lab_total = 'Lab total time (min)'
+time_in_lab_total_pattern  = r'Lab total \((\d+.0)\)'
 
 scrollable_image_frame = None
 

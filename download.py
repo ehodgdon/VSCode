@@ -31,8 +31,7 @@ class DownloadFrame(tk.Frame):
         # root.master.resizable(height=True, width=True)
 
         self.cumulative_var = IntVar(root, 1)
-        self.checkbox_report = BooleanVar(root, True)
-        self.checkbox_submission = BooleanVar(root, True)
+        base.submission_var = BooleanVar(root, True)
         self.checkbox_only_one_week = BooleanVar(root, False)
 
         self.refresh()
@@ -137,23 +136,22 @@ class DownloadFrame(tk.Frame):
         checkbox_frame = tk.Frame(top)
         checkbox_frame.grid_propagate(True)
         tk.Label(checkbox_frame, text='Weekly Report').grid(column=0, row=0, sticky=E)
-        tk.Checkbutton(checkbox_frame, variable=self.checkbox_report,
+        tk.Checkbutton(checkbox_frame, variable=base.checkbox_report_var,
                        justify=RIGHT, onvalue=True, offvalue=False).grid(column=1, row=0, sticky=W)
+        
         tk.Label(checkbox_frame, text="Lab files").grid(column=0, row=1, pady=(10, 0), sticky=E)
-        tk.Checkbutton(checkbox_frame, variable=self.checkbox_submission,
+        tk.Checkbutton(checkbox_frame, variable=base.checkbox_submission_var,
                        justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=1, pady=(10, 0), sticky=W)
-        tk.Label(checkbox_frame, text="Only specified week").grid(column=0, row=2, sticky=E)
-        tk.Checkbutton(checkbox_frame, variable=self.checkbox_only_one_week,
+        tk.Label(checkbox_frame, text="Download all labs").grid(column=0, row=2, sticky=E)
+
+        tk.Checkbutton(checkbox_frame, variable=base.download_all_labs_var,
                        justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=2, sticky=W)
-        tk.Label(checkbox_frame, text="Download all labs").grid(column=0, row=3, sticky=E)
-        tk.Checkbutton(checkbox_frame, variable=base.checkbox_scores_var,
-                       justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=3, sticky=W)
-        tk.Label(checkbox_frame, text="Maximize window").grid(column=0, row=4, stick=E, pady=(12, 0))
+        tk.Label(checkbox_frame, text="Maximize window").grid(column=0, row=3, stick=E, pady=(12, 0))
         tk.Checkbutton(checkbox_frame, variable=base.maximize_window,
-                       justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=4, sticky=W, pady=(12, 0))
-        tk.Label(checkbox_frame, text="Only last attempt").grid(column=0, row=5, stick=E, pady=(2, 0))
+                       justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=3, sticky=W, pady=(12, 0))
+        tk.Label(checkbox_frame, text="Only last attempt").grid(column=0, row=4, stick=E, pady=(2, 0))
         tk.Checkbutton(checkbox_frame, variable = base.only_last_attempt,
-                       justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=5, sticky=W, pady=(2, 0))
+                       justify=LEFT, onvalue=True, offvalue=False).grid(column=1, row=4, sticky=W, pady=(2, 0))
         checkbox_frame.grid(column=0, row=1, sticky=NE)
 
     def build_user_output_frame(self):
@@ -201,11 +199,11 @@ class DownloadFrame(tk.Frame):
         except:
             self.cumulative_var.set(1)
             list_selection = [1]
-        if not self.checkbox_report.get():
+        if not base.checkbox_report_var.get():
             self.report_chapters = []
         else:
             self.report_chapters = list_selection
-        if not self.checkbox_submission.get():
+        if not base.checkbox_submission_var.get():
             self.lab_chapters = []
         else:
             if self.checkbox_only_one_week.get():

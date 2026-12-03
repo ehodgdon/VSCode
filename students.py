@@ -198,6 +198,14 @@ class Student(dict):
     def total(self, category):
         pattern =  fr'^{category} total (\d+\.?\d*)$'
 
+    def activity_time(self, activity, week=None):
+        if week is None:
+            week = base.active_week
+        pattern = fr"{week}\.\d+ - {activity} time \(min\)"
+        cells = [int(self['report'][x]) for x in self['report'] if re.match(pattern, x)]
+        return sum(cells)
+    
+        
     def attempts(self, lab) -> dict:
         return self['labfiles'][lab]
 
@@ -216,3 +224,11 @@ class Student(dict):
     def datetime_feedback(self, lab):
         lines = [self['labfiles'][str(lab)][x]['feedback'] for x in self.attempt_datetimes(str(lab))]
         return lines
+
+    def time_in_category(self, category, week=None):
+        if week is None:
+            week = base.active_week
+        category_cells = [x for x in self['report'] if re.match(base.patterns(category, int(week)), x)]
+        
+        
+        return self['report'][base.total_pattern(category)]

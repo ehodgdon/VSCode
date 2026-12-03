@@ -59,7 +59,7 @@ class StudentFrame(ttk.LabelFrame):
         # list of columns: 1st element, name of column, 2nd element, heading for column
         self.fixed_columns = [['Last Name', 'Last Name', False],
                               ['First Name', 'First name', False],
-                              ['Lab Activities', 'Activities', False],
+                              ['Lab Activities', 'Score', False],
                               ['Total time (min)', 'Time', False]]
         self.set_columns()
 

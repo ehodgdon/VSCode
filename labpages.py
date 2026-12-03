@@ -321,6 +321,7 @@ class UserLabPages(ttk.Frame):
         col_headings = self.state["student record"].column_labels(base.LAB_ACTIVITY, self.state["week"])
         total = self.state['student record'].category_total(base.LAB_ACTIVITY, self.state['week'])
         student_score = self.state['student record'].cell(base.LASTNAME, total)
+        
         if base.time_in_lab_total in self.state['student record']['report']:
             time_in_lab = self.state['student record'].cell(None, base.time_in_lab_total)
             title_line = f"Lab total (all) {student_score}% -- {time_in_lab} minutes"
@@ -398,7 +399,9 @@ class UserLabPages(ttk.Frame):
             student_record = students.Student(state['week'], student_key)
             names = student_key.split()
             average = student_record.weighted_average(base.LAB_ACTIVITY, state['week'])
-            display_item['value'] = [names[0], names[1], f'{average:5.1f}']
+            lab_time = student_record.activity_time(base.LAB_ACTIVITY)
+
+            display_item['value'] = [names[0], names[1], f'{average:5.1f}', f'{lab_time:4d}']
             if average == 0.0:
                 display_item['tag'] = "highlight"
             if base.time_in_lab_total in student_record["report"]:
@@ -413,7 +416,7 @@ class UserLabPages(ttk.Frame):
         student_record = students.Student(state['week'], student_key)
         names = student_key.split()
         average = student_record.weighted_average(base.LAB_ACTIVITY, state['week'])
-        display_item['value'] = [names[0], names[1], f'{average:5.1f}']
+        display_item['value'] = [names[0], names[1], f'{average:5.1f}', f"{student_record.cell(None, base.time_in_lab_total):4}"]
         return display_item
 
     def build_attempts_list(self, state):
@@ -720,8 +723,9 @@ def initialize_tkinter():
     base.root.resizable(True, True)
 
     base.dir_path_var = StringVar()
-    base.checkbox_scores_var = BooleanVar()
+    base.download_all_labs_var = BooleanVar()
     base.checkbox_submission_var = BooleanVar()
+    base.checkbox_report_var = BooleanVar(value=True)
     base.course_var = StringVar()
     base.max_points_var = IntVar()
     base.maximize_window = BooleanVar(value=False)

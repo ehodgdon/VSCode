@@ -28,10 +28,8 @@ signon_page = "https://learn.zybooks.com/signin"
             # TODO verify session matches
             # TODO develop comprehensive student list to include drops/adds: all_names = sorted(set(list1 + list2+...))
             # TODO timeout problem with Open Submission's Code
-            # TODO Add only last attempt for download
             # TODO Add pertinent messages to screen log
             # TODO Big one: be able to select person and/or lab
-            # TODO Check labs only -- no report file generated
             # TODO Add other tallys to summary
             # TODO Organize methods in WebServices class
 
@@ -97,9 +95,11 @@ class WebServices(object):
                 self.select_course()
                 # signon is complete, course is selected)
 
-                self.download_report_file(self.report_chapters)
-
-                student_list = base.students[str(report_chapters[0])].keys()
+                if base.checkbox_report_var.get():
+                    self.download_report_file(self.report_chapters)
+                    student_list = base.students[str(report_chapters[0])].keys()
+                else:
+                    student_list = list(base.students['1'].keys())
                 test_list = ["John Carlos Aguinaldo", "Samuel Agyei", "Dovi Atikpo", "Monty Antonetty",
                              "Da'Von Baker", "Tara Beck", "Darius Coleman", "Colton Connally", "Jacob Corrice",
                              "Kristopher Currier", "Micheal Farris", "Daydee Guerra","Jacquelyn Hall",
@@ -107,9 +107,11 @@ class WebServices(object):
                              "Austin Lancaster", "Chase Mihal", "Noemi Perez", "TRAVIS RUSKAMP", 
                              "Ethan Sunday", "Nozima Tuychieva", "akira Tyler", "Michael Urbaschek", 
                              "Demitrus Ware"]
-                self.download_lab_files(lab_chapters, student_list)
+                if base.checkbox_submission_var.get():
+                    self.download_lab_files(lab_chapters, student_list)
 
                 print('*** DONE ***')
+                base.print_entry('***** DONE *****')
                 print(f"Attempts: {self.tally_attempts}" )
 
 
@@ -356,6 +358,7 @@ class WebServices(object):
             self.iter_lab_urls(chapter_numbers)
         )
 
+        
         results = []
 
         for relative_url in lab_urls:
@@ -380,19 +383,8 @@ class WebServices(object):
                 attempts = self.get_attempts(student_row, relative_url, student_name)
                 # print("ATTEMPTS: ", attempts)
 
-
-                results.append({
-                    "chapter": chapter_number,
-                    "section": section_number,
-                    "url": url,
-                    "student": student_name,
-                    "attempts": attempts,
-                })
-
-
                 self.save_student_file(url, attempts, student_name)
-                base.print_entry(" Done")
-
+                base.print_entry(" - Done")
 
             print(f"    Lab pages for {student_name} have been processed")
         return results                
@@ -411,19 +403,22 @@ class WebServices(object):
         if not attempts:
             print(f"No attempts for {student_name} at lab {lab}")
             return ''
-        
-        date_time_key = self.attempt_prefix(attempts[list(attempts.keys())[0]])
 
-        file_name = file_path / f"{date_time_key}.pkl"
-        if os.path.exists(file_name):
-                os.remove(file_name)
+        for key in attempts:
+            attempt = attempts[key]
+            date_time_key = self.attempt_prefix(attempt)
 
-        try:
-            with open(file_name, 'wb') as f:
+            file_name = file_path / f"{date_time_key}.pkl"
+            if os.path.exists(file_name):
+                    os.remove(file_name)
+
+            try:
+                with open(file_name, 'wb') as f:
                     pickle.dump(attempts, f)
-        except Exception as ex:
-            print(f"Pickle exception when writing {chapter} {student_name} {lab}\n{ex}" )
-        return file_name
+            except Exception as ex:
+                print(f"Pickle exception when writing {chapter} {student_name} {lab}\n{ex}" )
+
+        return
 
     def attempt_prefix(self, attempt) -> str:
         dt = datetime.strptime(f"{attempt['date']} {attempt['time'][:-4]}", "%m/%d/%y %I:%M %p")  # stripping time zone off
@@ -601,19 +596,17 @@ class WebServices(object):
 
         if self.student_has_no_submissions(student_row):
             print(f"        No submissions for {student_name}")
+            base.print_entry(f"\n          No submissions for lab {self.get_chapter_from_url(url)}-{self.get_section_from_url(url)} ")
             return []
         
 
-        attempt_container = self.get_attempt_container(
-            student_row,
-            student_name,
-        )
+        attempt_container = self.get_attempt_container(student_row, student_name )
 
         if attempt_container is None:
-            print(
-                f"        Student has not submitted this lab: "
+            print(f"        Student has not submitted this lab: ",
+                base.print_entry(f"\n          student has not submitted lab {self.get_chapter_from_url(url)}"),
                 f"{student_name}"
-            )
+                )
             return []
         
 
@@ -623,25 +616,19 @@ class WebServices(object):
 
         attempts = {}
 
-        for i in range(attempt_rows.count()):
-            if (i > 0 and base.only_last_attempt):
-                break
+        # if base.only_last_attempt is True, loop 1 time; otherwise loop the the number of attempts
+        iterations = 1 if base.only_last_attempt.get() else attempt_rows.count()
+        for i in range(iterations):
             attempt_row = attempt_rows.nth(i)
 
-            fields = attempt_row.locator(
-                "span.text-sm.w-24"
-            )
+            fields = attempt_row.locator("span.text-sm.w-24")
 
             if fields.count() < 3:
                 continue
 
-            date = " ".join(
-                fields.nth(0).inner_text().split()
-            )
+            date = " ".join(fields.nth(0).inner_text().split())
 
-            time_value = " ".join(
-                fields.nth(1).inner_text().split()
-            )
+            time_value = " ".join(fields.nth(1).inner_text().split())
 
             total_score = "".join(fields.nth(2).inner_text().split())
             score, outof = total_score.split('/')
@@ -684,7 +671,15 @@ class WebServices(object):
 
     def get_program(self, attempt, student_row, url, student_name):
         program_button = self.page.get_by_role("button", name="Open submission's code")
-        self.page, self.page.wait_for_timeout(timeout=500)
+        
+        frame_el = self.page.locator('iframe[title="Code and output"]').last
+
+        # checking outer from to have attribute("src", ...) directly on the
+        # outer .last frame lo9cator paired with the inner frame not to be empty\
+        expect(frame_el).to_have_attribute("src", re.compile(r"^https://zystudio\.zybooks\.com/"))
+        expect(frame_el.content_frame.locator("body")).not_to_be_empty(timeout=10000)
+    
+
         program_button.click()
 
         file_destination = self.student_file_folder(student_name, url)
@@ -701,6 +696,7 @@ class WebServices(object):
         destination_folder = Path(destination_folder)
         destination_folder.mkdir(parents=True, exist_ok=True)
 
+        '''
         # 1. Target the iframe using the title attribute
         iframe_element = self.page.locator('iframe[title="Code and output"]').last
         iframe_element.scroll_into_view_if_needed()
@@ -708,17 +704,39 @@ class WebServices(object):
         code_frame = iframe_element.content_frame
 
         # 2. Locate the button inside that frame (e.g., by role and accessible name)
-        download_button = code_frame.get_by_role("button", name="Download Project at Timestamp")
+        download_button = code_frame.get_by_role("button", name="Download Project at Timestamp").last
+        download_button.wait_for(state="visible", timeout=15_000)
 
-        # Wait for this frame's button to become visible.
-        download_button.wait_for(state="visible", timeout=5_000)
+        '''
+        # 1. Target the visible zyStudio iframe and ensure it has loaded its callback URL
+        iframe_element = self.page.locator('iframe[title="Code and output"]:visible').last
+        expect(iframe_element).to_be_visible(timeout=15_000)
+        expect(iframe_element).to_have_attribute("src", re.compile(r"zystudio\.zybooks\.com"), timeout=15_000)
+        iframe_element.scroll_into_view_if_needed()
 
+        # 2. Enter the frame and wait for the zyStudio UI to finish booting
+        code_frame = iframe_element.content_frame
+        expect(code_frame.locator("button").first).to_be_visible(timeout=20_000)
 
-        # Start listening before performing the download-producing click.
-        with self.page.expect_download(timeout=10_000) as download_info:
-            download_button.click(timeout=5_000)
+        # 3. Locate the download button inside the booted frame
+        download_button = code_frame.get_by_role("button", name="Download Project at Timestamp").last
 
-        download = download_info.value
+        try:
+            expect(download_button).to_be_visible(timeout=10_000)
+            expect(download_button).to_be_enabled(timeout=5_000)
+
+            # 4. Trigger and capture the download
+            with self.page.expect_download(timeout=10_000) as download_info:
+                download_button.click(timeout=5_000)
+
+            download = download_info.value
+
+        except AssertionError:
+            print(
+                "No Download button found. Visible buttons in zyStudio:",
+                code_frame.locator("button:visible").all_inner_texts(),
+            )
+            self.page.screenshot(path="debug_zystudio_missing_download.png")
 
         destination = (
             destination_folder / f"{self.attempt_prefix(attempt)}{Path(download.suggested_filename).suffix}"
@@ -915,10 +933,12 @@ class WebServices(object):
                 continue
 
             chapter_number = title.split(".", 1)[0]
-            if chapter_number != prev_chapter_number:
-                if self.only_one_week:
-                    break
+            if prev_chapter_number == 0:
                 prev_chapter_number = chapter_number
+            elif chapter_number != prev_chapter_number and not self.only_one_week:
+                break
+            prev_chapter_number  = chapter_number
+
 
             # TODO add logic to select specifc labs() for week
             yield link.get_attribute("href")
@@ -926,6 +946,8 @@ class WebServices(object):
 
 
     def generate_score_report(self, report_week : int) -> Path:
+        # set the checkbox for getting the time spent in the labs
+        self.page.get_by_role("checkbox", name="Include data on time spent in chapters, sections, and on activities").check()
 
         # Wait for the download to begin when the button is clicked
         with self.page.expect_download() as download_info:

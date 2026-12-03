@@ -215,8 +215,9 @@ def initialize_tkinter():
     base.root.resizable(True, True)
 
     base.dir_path_var = StringVar()
-    base.checkbox_scores_var = BooleanVar()
+    base.download_all_labs_var = BooleanVar()
     base.checkbox_submission_var = BooleanVar()
+    base.checkbox_report_var = BooleanVar(value=True)
     base.course_var = StringVar()
     base.max_points_var = IntVar()
     base.maximize_window = BooleanVar(value=False)
