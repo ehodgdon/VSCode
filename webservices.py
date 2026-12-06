@@ -27,8 +27,7 @@ signon_page = "https://learn.zybooks.com/signin"
 
             # TODO verify session matches
             # TODO develop comprehensive student list to include drops/adds: all_names = sorted(set(list1 + list2+...))
-            # TODO timeout problem with Open Submission's Code
-            # TODO Add pertinent messages to screen log
+            # TODO ?timeout problems with Open Submission's Code and Download Project at Timestamp
             # TODO Big one: be able to select person and/or lab
             # TODO Add other tallys to summary
             # TODO Organize methods in WebServices class
@@ -354,6 +353,10 @@ class WebServices(object):
         # No need to step through chapter_numbers since iter_lab_urls does that
         # lab_urls completely exhausts the generator before proceeding
     def download_lab_files(self, chapter_numbers: list, student_list: list):
+                
+        self.page.get_by_role("tab", name="Reporting").click()
+        self.chapters_and_sections = self.get_chapters_and_sections(chapter_numbers)
+
         lab_urls = list(
             self.iter_lab_urls(chapter_numbers)
         )
